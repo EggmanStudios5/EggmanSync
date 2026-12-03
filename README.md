@@ -151,4 +151,4 @@ cargo build --release -p eggman-desktop -p eggman-server
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 Eggman Studios.
+[GNU AGPLv3](LICENSE) — Copyright (c) 2026 Eggman Studios.
