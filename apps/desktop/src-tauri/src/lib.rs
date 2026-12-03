@@ -51,20 +51,40 @@ pub fn run() {
 
             let settings = DesktopSettings::load_or_default(&data_dir);
             let db_path = data_dir.join("sync_state.db");
+            let start_minimized = std::env::args().any(|arg| arg == "--minimized");
+            let initial_token = if start_minimized {
+                settings.auth_token.clone().unwrap_or_default()
+            } else {
+                String::new()
+            };
             let mut opts = DaemonOptions::new(
                 db_path,
                 settings.device_name.clone(),
-                settings.auth_token.clone().unwrap_or_default(),
+                initial_token.clone(),
             );
             opts.artcraft_config = settings.artcraft_config.clone();
 
             let bridge = Arc::new(DefaultArtCraftBridge::from_config(&opts.artcraft_config));
             let daemon = tauri::async_runtime::block_on(SyncDaemon::start(opts, bridge))?;
+            let initially_paused = initial_token.trim().is_empty();
+            if initially_paused {
+                daemon.pause();
+            }
 
             let open_item =
                 MenuItem::with_id(app, "open", "Open Eggman Sync", true, None::<&str>)?;
-            let toggle_pause_item =
-                MenuItem::with_id(app, "toggle_pause", "Pause Sync", true, None::<&str>)?;
+            let toggle_pause_label = if initially_paused {
+                "Resume Sync"
+            } else {
+                "Pause Sync"
+            };
+            let toggle_pause_item = MenuItem::with_id(
+                app,
+                "toggle_pause",
+                toggle_pause_label,
+                true,
+                None::<&str>,
+            )?;
             let quit_item =
                 MenuItem::with_id(app, "quit", "Quit Eggman Sync", true, None::<&str>)?;
 
@@ -129,7 +149,7 @@ pub fn run() {
                 tray_available: AtomicBool::new(tray_available),
             });
 
-            if tray_available && std::env::args().any(|arg| arg == "--minimized") {
+            if tray_available && start_minimized {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
                 }

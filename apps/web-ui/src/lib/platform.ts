@@ -33,12 +33,35 @@ export async function invokeDesktop<T>(
   return window.__TAURI_INTERNALS__.invoke<T>(cmd, args);
 }
 
+export function normalizeServerUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const withScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed)
+    ? trimmed
+    : `http://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (!parsed.hostname) {
+      return null;
+    }
+    const cleanPath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
 export function getStoredServerUrl(): string {
   const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(SERVER_URL_STORAGE_KEY) : null;
   if (saved !== null && saved.trim() !== '') {
     return saved.trim().replace(/\/+$/, '');
   }
-  return isDesktopRuntime() ? 'http://127.0.0.1:8080' : '';
+  return '';
 }
 
 export function setStoredServerUrl(url: string): void {

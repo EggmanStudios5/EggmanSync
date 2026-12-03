@@ -725,3 +725,96 @@ async fn static_ui_fallback_serves_spa_while_api_404_returns_json() {
     let err_json: ApiErrorResponse = missing_api.json().await.unwrap();
     assert_eq!(err_json.code, "NOT_FOUND");
 }
+
+#[tokio::test]
+async fn delete_workspace_cascades_entries_and_cleans_unreferenced_blobs() {
+    let srv = spawn_test_server(None, None).await;
+    let (client, token, ws_one) = setup_and_login_client(&srv).await;
+
+    // Create a second workspace to verify shared chunks stay intact while unique chunks are removed.
+    let ws_two: WorkspaceDto = client
+        .post(format!("{}/api/workspaces", srv.base_url))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "name": "Keep Workspace" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    let unique_payload = b"only-in-ws-one".to_vec();
+    let shared_payload = b"shared-across-workspaces".to_vec();
+    let unique_hash = hash_bytes(&unique_payload);
+    let shared_hash = hash_bytes(&shared_payload);
+
+    // Upload unique + shared files to ws_one, and shared file to ws_two.
+    for (ws_id, path, body) in [
+        (ws_one.id, "unique.txt", unique_payload),
+        (ws_one.id, "shared.txt", shared_payload.clone()),
+        (ws_two.id, "shared.txt", shared_payload),
+    ] {
+        let res = client
+            .post(format!(
+                "{}/api/workspaces/{}/files/upload?path={}",
+                srv.base_url, ws_id, path
+            ))
+            .bearer_auth(&token)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    // Delete ws_one.
+    let del_res = client
+        .delete(format!("{}/api/workspaces/{}", srv.base_url, ws_one.id))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(del_res.status(), StatusCode::NO_CONTENT);
+
+    // Manifest for deleted workspace must return 404.
+    let gone_manifest = client
+        .get(format!(
+            "{}/api/workspaces/{}/manifest",
+            srv.base_url, ws_one.id
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gone_manifest.status(), StatusCode::NOT_FOUND);
+
+    // Unreferenced chunk from ws_one is removed, while deduplicated chunk in ws_two remains downloadable.
+    let check_res: CheckChunksResponse = client
+        .post(format!("{}/api/chunks/check", srv.base_url))
+        .bearer_auth(&token)
+        .json(&CheckChunksRequest {
+            hashes: vec![unique_hash.clone(), shared_hash],
+        })
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(check_res.missing_hashes, vec![unique_hash]);
+
+    let shared_dl = client
+        .get(format!(
+            "{}/api/workspaces/{}/files/download?path=shared.txt",
+            srv.base_url, ws_two.id
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(shared_dl.status(), StatusCode::OK);
+    assert_eq!(
+        shared_dl.bytes().await.unwrap().as_ref(),
+        b"shared-across-workspaces"
+    );
+}

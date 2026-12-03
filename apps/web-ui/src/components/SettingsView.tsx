@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { FolderIcon, PauseIcon, PlayIcon, PlusIcon, SyncIcon, TrashIcon } from './Icons';
 import type { EggmanApiClient } from '../lib/api';
-import { formatRelativeTime } from '../lib/format';
+import { formatRelativeTime, formatUserError } from '../lib/format';
 import { desktopBridge, isDesktopRuntime } from '../lib/platform';
 import type {
   DaemonStatusSnapshot,
@@ -16,6 +16,8 @@ interface SettingsViewProps {
   workspaces: WorkspaceDto[];
   daemonStatus: DaemonStatusSnapshot | null;
   onRefreshDaemonStatus: () => Promise<void>;
+  onCreateWorkspace: () => void;
+  onDeleteWorkspace: (workspace: WorkspaceDto) => void;
 }
 
 export function SettingsView({
@@ -24,6 +26,8 @@ export function SettingsView({
   workspaces,
   daemonStatus,
   onRefreshDaemonStatus,
+  onCreateWorkspace,
+  onDeleteWorkspace,
 }: SettingsViewProps) {
   const desktop = isDesktopRuntime();
 
@@ -62,7 +66,7 @@ export function SettingsView({
       const list = await api.listDeviceTokens();
       setDevices(list);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load device tokens');
+      setError(formatUserError(err, { fallback: 'Unable to load device tokens.', serverUrl }));
     }
   };
 
@@ -78,7 +82,7 @@ export function SettingsView({
       setSyncQueue(queue);
       setAutostartEnabled(autostart);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to read desktop settings');
+      setError(formatUserError(err, { fallback: 'Unable to read desktop settings.' }));
     }
   };
 
@@ -101,7 +105,7 @@ export function SettingsView({
       setNewDeviceName('');
       await loadDevices();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create device token');
+      setError(formatUserError(err, { fallback: 'Unable to create device token.', serverUrl }));
     }
   };
 
@@ -111,7 +115,7 @@ export function SettingsView({
       await api.revokeDeviceToken(id);
       await loadDevices();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke token');
+      setError(formatUserError(err, { fallback: 'Unable to revoke device token.', serverUrl }));
     }
   };
 
@@ -136,7 +140,7 @@ export function SettingsView({
       await onRefreshDaemonStatus();
       await loadDesktopExtras();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add sync folder');
+      setError(formatUserError(err, { fallback: 'Unable to link local folder for sync.', serverUrl }));
     }
   };
 
@@ -421,6 +425,56 @@ export function SettingsView({
             </section>
           </>
         )}
+
+        {/* Workspaces Management (Web & Desktop) */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Workspaces</h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Create or permanently delete cloud workspaces on this server.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onCreateWorkspace}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+            >
+              <PlusIcon className="h-3.5 w-3.5" />
+              New Workspace
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {workspaces.map((ws) => (
+              <div
+                key={ws.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <FolderIcon className="h-4 w-4 shrink-0 text-blue-600" />
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-slate-900">{ws.name}</div>
+                    <div className="text-xs text-slate-500">
+                      Revision {ws.current_revision} • Created {formatRelativeTime(ws.created_at)}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDeleteWorkspace(ws)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                >
+                  <TrashIcon className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              </div>
+            ))}
+            {workspaces.length === 0 && (
+              <p className="pt-2 text-xs text-slate-500">No workspaces created yet.</p>
+            )}
+          </div>
+        </section>
 
         {/* Revocable Device Tokens (Web & Desktop) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">

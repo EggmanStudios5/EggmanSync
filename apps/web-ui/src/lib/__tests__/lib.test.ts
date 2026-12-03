@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   formatBytes,
+  formatUserError,
   getPreviewKind,
   isConflictPath,
   joinPath,
   parseConflictName,
   splitPath,
 } from '../format';
-import { desktopBridge, isDesktopRuntime } from '../platform';
+import { desktopBridge, isDesktopRuntime, normalizeServerUrl } from '../platform';
 
 describe('format helpers', () => {
   it('formats byte sizes cleanly', () => {
@@ -45,6 +46,32 @@ describe('format helpers', () => {
     expect(getPreviewKind('notes/readme.md')).toBe('text');
     expect(getPreviewKind('assets/scene.bin')).toBe('none');
   });
+
+  it('formats raw network and API errors into friendly user messages', () => {
+    expect(
+      formatUserError(new TypeError('Load failed'), {
+        serverUrl: 'http://127.0.0.1:8080',
+      }),
+    ).toBe(
+      'Unable to connect to http://127.0.0.1:8080. Check the server address and make sure the Eggman Sync server is running.',
+    );
+
+    expect(
+      formatUserError({
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message: 'invalid username or password',
+      }),
+    ).toBe('Incorrect username or password. Please try again.');
+
+    expect(
+      formatUserError({
+        status: 400,
+        code: 'INVALID_WORKSPACE_NAME',
+        message: 'workspace name must be between 1 and 128 characters',
+      }),
+    ).toBe('Workspace name must be between 1 and 128 characters.');
+  });
 });
 
 describe('platform adapter', () => {
@@ -80,5 +107,15 @@ describe('platform adapter', () => {
     const status = await desktopBridge.getDaemonStatus();
     expect(status.connection).toBe('online');
     expect(invoke).toHaveBeenCalledWith('get_daemon_status', undefined);
+  });
+
+  it('normalizes user-entered server addresses cleanly', () => {
+    expect(normalizeServerUrl('localhost:8080')).toBe('http://localhost:8080');
+    expect(normalizeServerUrl('http://127.0.0.1:8080/')).toBe('http://127.0.0.1:8080');
+    expect(normalizeServerUrl('https://sync.example.com/subpath/')).toBe(
+      'https://sync.example.com/subpath',
+    );
+    expect(normalizeServerUrl('   ')).toBeNull();
+    expect(normalizeServerUrl('ftp://invalid.example.com')).toBeNull();
   });
 });

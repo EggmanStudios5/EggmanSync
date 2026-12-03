@@ -4,16 +4,18 @@ import { ConflictsView } from './components/ConflictsView';
 import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { FileBrowser } from './components/FileBrowser';
 import { FilePreviewModal } from './components/FilePreviewModal';
+import { AlertIcon } from './components/Icons';
 import { ModalDialog } from './components/ModalDialog';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { ApiError, EggmanApiClient } from './lib/api';
-import { isConflictPath, joinPath, splitPath } from './lib/format';
+import { formatUserError, isConflictPath, joinPath, splitPath } from './lib/format';
 import {
   desktopBridge,
   getStoredServerUrl,
   getStoredToken,
   isDesktopRuntime,
+  normalizeServerUrl,
   setStoredServerUrl,
   setStoredToken,
 } from './lib/platform';
@@ -30,10 +32,11 @@ export function App() {
   const desktop = isDesktopRuntime();
 
   const [serverUrl, setServerUrl] = useState<string>(() => getStoredServerUrl());
-  const [token, setToken] = useState<string | null>(() => getStoredToken());
+  const [verifiedServerUrl, setVerifiedServerUrl] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(() => (desktop ? null : getStoredToken()));
   const [user, setUser] = useState<UserDto | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [bootLoading, setBootLoading] = useState(() => !(desktop && !token));
+  const [bootLoading, setBootLoading] = useState(() => !desktop);
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
@@ -48,6 +51,8 @@ export function App() {
   const [previewEntry, setPreviewEntry] = useState<FileEntryDto | null>(null);
   const [newWsModalOpen, setNewWsModalOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
+  const [workspaceToDelete, setWorkspaceToDelete] = useState<WorkspaceDto | null>(null);
+  const [deletingWorkspace, setDeletingWorkspace] = useState(false);
 
   const [daemonStatus, setDaemonStatus] = useState<DaemonStatusSnapshot | null>(null);
   const [localConflicts, setLocalConflicts] = useState<ConflictRecord[]>([]);
@@ -57,6 +62,31 @@ export function App() {
     [serverUrl, token],
   );
 
+  const resolveTargetServerUrl = useCallback(
+    (rawUrl: string): { ok: true; url: string } | { ok: false; message: string } => {
+      const trimmed = rawUrl.trim();
+      if (!trimmed) {
+        if (desktop) {
+          return {
+            ok: false,
+            message: 'Please enter your Eggman Sync server address (for example, http://127.0.0.1:8080).',
+          };
+        }
+        return { ok: true, url: '' };
+      }
+      const normalized = normalizeServerUrl(trimmed);
+      if (!normalized) {
+        return {
+          ok: false,
+          message:
+            'Please enter a valid server address starting with http:// or https:// (for example, http://127.0.0.1:8080).',
+        };
+      }
+      return { ok: true, url: normalized };
+    },
+    [desktop],
+  );
+
   const checkServerStatus = useCallback(async (targetUrl: string, existingToken: string | null) => {
     setBootLoading(true);
     setAuthError(null);
@@ -64,6 +94,9 @@ export function App() {
     try {
       const status = await anonClient.setupStatus();
       setNeedsSetup(status.needs_setup);
+      if (targetUrl) {
+        setVerifiedServerUrl(targetUrl);
+      }
 
       if (existingToken && !status.needs_setup) {
         const authed = new EggmanApiClient(targetUrl, existingToken);
@@ -82,10 +115,12 @@ export function App() {
         setUser(null);
       }
     } catch (err) {
+      setVerifiedServerUrl(null);
       setAuthError(
-        err instanceof Error
-          ? `Cannot reach server: ${err.message}`
-          : 'Cannot reach Eggman Sync server',
+        formatUserError(err, {
+          fallback: 'Unable to reach the Eggman Sync server.',
+          serverUrl: targetUrl || undefined,
+        }),
       );
     } finally {
       setBootLoading(false);
@@ -93,11 +128,45 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (desktop && !token) {
+    if (desktop) {
+      // Desktop app goes straight to the login menu with zero startup connection attempts.
       return;
     }
     void checkServerStatus(serverUrl, token);
   }, []);
+
+  const handleCheckServer = useCallback(
+    async (rawUrl: string) => {
+      setAuthError(null);
+      const resolved = resolveTargetServerUrl(rawUrl);
+      if (!resolved.ok) {
+        setVerifiedServerUrl(null);
+        setAuthError(resolved.message);
+        return;
+      }
+      if (resolved.url) {
+        setServerUrl(resolved.url);
+        setStoredServerUrl(resolved.url);
+      }
+      const anonClient = new EggmanApiClient(resolved.url, null);
+      try {
+        const status = await anonClient.setupStatus();
+        setNeedsSetup(status.needs_setup);
+        setVerifiedServerUrl(
+          resolved.url || (typeof window !== 'undefined' ? window.location.origin : 'local server'),
+        );
+      } catch (err) {
+        setVerifiedServerUrl(null);
+        setAuthError(
+          formatUserError(err, {
+            fallback: 'Unable to connect to the server.',
+            serverUrl: resolved.url || undefined,
+          }),
+        );
+      }
+    },
+    [resolveTargetServerUrl],
+  );
 
   const loadWorkspaces = useCallback(async () => {
     if (!api || !user) {
@@ -113,9 +182,14 @@ export function App() {
         return list[0]?.id ?? null;
       });
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to load workspaces');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to load workspaces from the server.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     }
-  }, [api, user]);
+  }, [api, user, serverUrl]);
 
   useEffect(() => {
     if (user) {
@@ -133,11 +207,16 @@ export function App() {
       const manifest = await api.getManifest(selectedWorkspaceId, true);
       setEntries(manifest.entries);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to load workspace files');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to load files for this workspace.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     } finally {
       setManifestLoading(false);
     }
-  }, [api, selectedWorkspaceId]);
+  }, [api, selectedWorkspaceId, serverUrl]);
 
   useEffect(() => {
     void loadManifest();
@@ -148,11 +227,15 @@ export function App() {
       return;
     }
     return api.connectWebSocket(selectedWorkspaceId, (event) => {
+      if (event.type === 'workspace_deleted' || event.type === 'workspace_updated') {
+        void loadWorkspaces();
+        return;
+      }
       if (event.type !== 'ping') {
         void loadManifest();
       }
     });
-  }, [api, selectedWorkspaceId, user, loadManifest]);
+  }, [api, selectedWorkspaceId, user, loadManifest, loadWorkspaces]);
 
   const refreshDaemonStatus = useCallback(async () => {
     if (!desktop) {
@@ -183,21 +266,38 @@ export function App() {
 
   const handleAuthSubmit = async (username: string, password: string) => {
     setAuthError(null);
-    setStoredServerUrl(serverUrl);
-    const anonClient = new EggmanApiClient(serverUrl, null);
+    const resolved = resolveTargetServerUrl(serverUrl);
+    if (!resolved.ok) {
+      setAuthError(resolved.message);
+      return;
+    }
+
+    const targetUrl = resolved.url;
+    setServerUrl(targetUrl);
+    setStoredServerUrl(targetUrl);
+
+    const anonClient = new EggmanApiClient(targetUrl, null);
     try {
-      const res = needsSetup
+      const status = await anonClient.setupStatus();
+      setNeedsSetup(status.needs_setup);
+      const res = status.needs_setup
         ? await anonClient.setupAdmin(username, password)
         : await anonClient.login(username, password);
       setStoredToken(res.access_token);
       setToken(res.access_token);
       setUser(res.user);
       setNeedsSetup(false);
+      setVerifiedServerUrl(null);
       if (desktop) {
         void desktopBridge.setDaemonAuthToken(res.access_token).catch(() => undefined);
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Authentication failed');
+      setAuthError(
+        formatUserError(err, {
+          fallback: 'Unable to sign in. Please check your credentials and try again.',
+          serverUrl: targetUrl || undefined,
+        }),
+      );
     }
   };
 
@@ -205,22 +305,38 @@ export function App() {
     setAuthError(null);
     const trimmed = deviceToken.trim();
     if (!trimmed) {
-      setAuthError('Device token is required');
+      setAuthError('Please paste a device sync token (starting with egm_).');
       return;
     }
-    setStoredServerUrl(serverUrl);
-    const tokenClient = new EggmanApiClient(serverUrl, trimmed);
+
+    const resolved = resolveTargetServerUrl(serverUrl);
+    if (!resolved.ok) {
+      setAuthError(resolved.message);
+      return;
+    }
+
+    const targetUrl = resolved.url;
+    setServerUrl(targetUrl);
+    setStoredServerUrl(targetUrl);
+
+    const tokenClient = new EggmanApiClient(targetUrl, trimmed);
     try {
       const me = await tokenClient.me();
       setStoredToken(trimmed);
       setToken(trimmed);
       setUser(me);
       setNeedsSetup(false);
+      setVerifiedServerUrl(null);
       if (desktop) {
         void desktopBridge.setDaemonAuthToken(trimmed).catch(() => undefined);
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Invalid device token');
+      setAuthError(
+        formatUserError(err, {
+          fallback: 'This device token was rejected. Check that it was copied completely and has not been revoked.',
+          serverUrl: targetUrl || undefined,
+        }),
+      );
     }
   };
 
@@ -233,6 +349,11 @@ export function App() {
     setEntries([]);
     setCurrentPath('');
     setSection('drive');
+    setBannerError(null);
+    setAuthError(null);
+    if (desktop) {
+      void desktopBridge.setDaemonAuthToken('').catch(() => undefined);
+    }
   };
 
   const handleCreateWorkspaceSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -253,7 +374,54 @@ export function App() {
       setNewWsName('');
       setNewWsModalOpen(false);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to create workspace');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to create workspace.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
+    }
+  };
+
+  const handleConfirmDeleteWorkspace = async () => {
+    if (!api || !workspaceToDelete || deletingWorkspace) {
+      return;
+    }
+    setDeletingWorkspace(true);
+    setBannerError(null);
+    const targetWs = workspaceToDelete;
+    try {
+      await api.deleteWorkspace(targetWs.id);
+
+      if (desktop && daemonStatus) {
+        const linked = daemonStatus.tracked_folders.filter((f) => f.workspace_id === targetWs.id);
+        for (const folder of linked) {
+          await desktopBridge.removeSyncFolder(folder.id).catch(() => undefined);
+        }
+        await refreshDaemonStatus();
+      }
+
+      const nextWorkspaces = workspaces.filter((w) => w.id !== targetWs.id);
+      setWorkspaces(nextWorkspaces);
+      if (selectedWorkspaceId === targetWs.id) {
+        const fallbackId = nextWorkspaces[0]?.id ?? null;
+        setSelectedWorkspaceId(fallbackId);
+        setCurrentPath('');
+        if (!fallbackId) {
+          setEntries([]);
+        }
+      }
+      setWorkspaceToDelete(null);
+    } catch (err) {
+      setBannerError(
+        formatUserError(err, {
+          fallback: `Unable to delete workspace "${targetWs.name}".`,
+          serverUrl: serverUrl || undefined,
+        }),
+      );
+      setWorkspaceToDelete(null);
+    } finally {
+      setDeletingWorkspace(false);
     }
   };
 
@@ -273,10 +441,15 @@ export function App() {
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           setBannerError(
-            `Conflict on "${relPath}": remote file changed since your view loaded. Refresh and retry.`,
+            `Conflict on "${relPath}": this file changed on the server since your view loaded. Refresh and try again.`,
           );
         } else {
-          setBannerError(err instanceof Error ? err.message : `Failed to upload ${file.name}`);
+          setBannerError(
+            formatUserError(err, {
+              fallback: `Unable to upload "${file.name}".`,
+              serverUrl: serverUrl || undefined,
+            }),
+          );
         }
       }
     }
@@ -300,7 +473,12 @@ export function App() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Download failed');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to download file.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     }
   };
 
@@ -313,7 +491,12 @@ export function App() {
       await api.createFolder(selectedWorkspaceId, folderPath);
       await loadManifest();
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to create folder');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to create folder.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     }
   };
 
@@ -326,7 +509,12 @@ export function App() {
       await api.moveOrRename(selectedWorkspaceId, entry.path, newPath, entry.revision);
       await loadManifest();
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to rename entry');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to rename item.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     }
   };
 
@@ -339,7 +527,12 @@ export function App() {
       await api.deleteEntry(selectedWorkspaceId, entry.path, permanent, entry.revision);
       await loadManifest();
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to delete entry');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to delete item.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     }
   };
 
@@ -352,11 +545,20 @@ export function App() {
       await api.restoreEntry(selectedWorkspaceId, entry.path);
       await loadManifest();
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to restore entry');
+      setBannerError(
+        formatUserError(err, {
+          fallback: 'Unable to restore item from Trash.',
+          serverUrl: serverUrl || undefined,
+        }),
+      );
     }
   };
 
   const activeWorkspace = workspaces.find((w) => w.id === selectedWorkspaceId) ?? null;
+  const deletingWorkspaceLinkedFolders =
+    workspaceToDelete && daemonStatus
+      ? daemonStatus.tracked_folders.filter((f) => f.workspace_id === workspaceToDelete.id).length
+      : 0;
 
   const remoteConflictCount = entries.filter(
     (e) => e.deleted_at === null && e.kind === 'file' && isConflictPath(e.path),
@@ -368,7 +570,7 @@ export function App() {
   if (bootLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Connecting to Eggman Sync...
+        Loading Eggman Sync...
       </div>
     );
   }
@@ -378,13 +580,15 @@ export function App() {
       <AuthScreen
         needsSetup={needsSetup}
         serverUrl={serverUrl}
+        verifiedServerUrl={verifiedServerUrl}
         loading={bootLoading}
         error={authError}
+        onClearError={() => setAuthError(null)}
         onServerUrlChange={(next) => {
           setServerUrl(next);
-          setStoredServerUrl(next);
+          setVerifiedServerUrl(null);
         }}
-        onRefreshStatus={(url) => void checkServerStatus(url, token)}
+        onCheckServer={handleCheckServer}
         onSubmit={handleAuthSubmit}
         onTokenSubmit={handleTokenSubmit}
       />
@@ -412,6 +616,7 @@ export function App() {
             setNewWsName('');
             setNewWsModalOpen(true);
           }}
+          onDeleteWorkspace={(ws) => setWorkspaceToDelete(ws)}
           onLogout={handleLogout}
         />
 
@@ -419,13 +624,16 @@ export function App() {
           {bannerError && (
             <div
               role="alert"
-              className="flex items-center justify-between border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-red-700"
+              className="flex items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-5 py-2.5 text-xs font-medium text-red-800"
             >
-              <span>{bannerError}</span>
+              <span className="flex items-center gap-2">
+                <AlertIcon className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                <span>{bannerError}</span>
+              </span>
               <button
                 type="button"
                 onClick={() => setBannerError(null)}
-                className="ml-4 underline hover:text-red-900"
+                className="shrink-0 underline hover:text-red-950"
               >
                 Dismiss
               </button>
@@ -473,6 +681,11 @@ export function App() {
               workspaces={workspaces}
               daemonStatus={daemonStatus}
               onRefreshDaemonStatus={refreshDaemonStatus}
+              onCreateWorkspace={() => {
+                setNewWsName('');
+                setNewWsModalOpen(true);
+              }}
+              onDeleteWorkspace={(ws) => setWorkspaceToDelete(ws)}
             />
           )}
         </main>
@@ -511,6 +724,7 @@ export function App() {
             </label>
             <input
               id="new-ws-name"
+              name="workspace_name"
               type="text"
               value={newWsName}
               onChange={(e) => setNewWsName(e.target.value)}
@@ -537,6 +751,52 @@ export function App() {
             </button>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={workspaceToDelete !== null}
+        title="Delete Workspace"
+        onClose={() => {
+          if (!deletingWorkspace) {
+            setWorkspaceToDelete(null);
+          }
+        }}
+      >
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed text-slate-600">
+            Permanently delete{' '}
+            <span className="font-semibold text-slate-900">
+              “{workspaceToDelete?.name ?? ''}”
+            </span>{' '}
+            and all cloud files inside it? This action cannot be undone.
+          </p>
+          {deletingWorkspaceLinkedFolders > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+              {deletingWorkspaceLinkedFolders === 1
+                ? '1 local synced folder linked to this workspace will be unlinked (your local files on disk will not be deleted).'
+                : `${deletingWorkspaceLinkedFolders} local synced folders linked to this workspace will be unlinked (your local files on disk will not be deleted).`}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              autoFocus
+              disabled={deletingWorkspace}
+              onClick={() => setWorkspaceToDelete(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingWorkspace}
+              onClick={() => void handleConfirmDeleteWorkspace()}
+              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              {deletingWorkspace ? 'Deleting...' : 'Delete Workspace'}
+            </button>
+          </div>
+        </div>
       </ModalDialog>
     </div>
   );

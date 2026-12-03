@@ -125,4 +125,16 @@ impl BlobStore {
         .await
         .map_err(|err| ServerError::Internal(format!("blob read task failed: {err}")))?
     }
+
+    /// Removes the stored chunk blob for `hash` from disk if it exists.
+    pub async fn delete_chunk(&self, hash: &str) -> Result<bool, ServerError> {
+        let path = self.path_for(hash)?;
+        tokio::task::spawn_blocking(move || match std::fs::remove_file(&path) {
+            Ok(()) => Ok(true),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(ServerError::Io(err)),
+        })
+        .await
+        .map_err(|err| ServerError::Internal(format!("blob delete task failed: {err}")))?
+    }
 }

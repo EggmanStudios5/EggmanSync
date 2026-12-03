@@ -218,6 +218,9 @@ pub enum SyncEvent {
     WorkspaceUpdated {
         workspace: WorkspaceDto,
     },
+    WorkspaceDeleted {
+        workspace_id: Uuid,
+    },
     Ping {
         timestamp: DateTime<Utc>,
     },

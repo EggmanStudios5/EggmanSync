@@ -171,18 +171,22 @@ pub async fn set_daemon_auth_token(
     state: State<'_, DesktopAppState>,
     token: String,
 ) -> Result<(), String> {
-    state.daemon.set_auth_token(token.clone());
+    let clean = token.trim().to_owned();
+    state.daemon.set_auth_token(clean.clone());
+    if clean.is_empty() {
+        state.daemon.pause();
+        state.sync_tray_pause_label(true);
+    } else {
+        state.daemon.resume();
+        state.sync_tray_pause_label(false);
+    }
 
     let snapshot = {
         let mut guard = state
             .settings
             .write()
             .map_err(|_| "settings lock poisoned".to_owned())?;
-        guard.auth_token = if token.trim().is_empty() {
-            None
-        } else {
-            Some(token)
-        };
+        guard.auth_token = if clean.is_empty() { None } else { Some(clean) };
         guard.clone()
     };
     snapshot.save_atomic(&state.data_dir)?;

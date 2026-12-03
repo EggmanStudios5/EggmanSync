@@ -164,3 +164,79 @@ export function getPreviewKind(relPath: string): 'image' | 'text' | 'none' {
   }
   return 'none';
 }
+
+export interface FormatErrorOptions {
+  fallback?: string;
+  serverUrl?: string;
+}
+
+const NETWORK_ERROR_PATTERN =
+  /failed to fetch|load failed|networkerror|network request failed|connection refused|could not connect|err_connection|econnrefused|enotfound|etimedout|unreachable/i;
+
+function toSentence(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+export function formatUserError(err: unknown, options?: FormatErrorOptions): string {
+  const fallback = options?.fallback ?? 'Something went wrong. Please try again.';
+  const targetLabel = options?.serverUrl?.trim();
+
+  if (err && typeof err === 'object' && 'status' in err && typeof err.status === 'number') {
+    const status = err.status;
+    const code = 'code' in err && typeof err.code === 'string' ? err.code : '';
+    const msg = 'message' in err && typeof err.message === 'string' ? err.message : '';
+
+    if (code === 'INVALID_CREDENTIALS') {
+      return 'Incorrect username or password. Please try again.';
+    }
+    if (status === 401) {
+      if (msg.toLowerCase().includes('password') || msg.toLowerCase().includes('credentials')) {
+        return 'Incorrect username or password. Please try again.';
+      }
+      return 'Authentication failed. Your session or device token may be invalid or revoked.';
+    }
+    if (status === 403) {
+      return 'You do not have permission to perform this action.';
+    }
+    if (code === 'SETUP_COMPLETED') {
+      return 'Initial setup is already complete on this server. Sign in with your account instead.';
+    }
+    if (status === 413 || code === 'PAYLOAD_TOO_LARGE') {
+      return 'This file exceeds the server upload size limit.';
+    }
+    if (status >= 500) {
+      return 'The server encountered an internal error. Please try again in a moment.';
+    }
+    if (msg && !/^Request failed \(\d+\)$/.test(msg)) {
+      return toSentence(msg);
+    }
+    if (status === 404) {
+      return 'The requested item was not found on the server.';
+    }
+    return fallback;
+  }
+
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : '';
+
+  if (err instanceof TypeError || NETWORK_ERROR_PATTERN.test(rawMessage)) {
+    return targetLabel
+      ? `Unable to connect to ${targetLabel}. Check the server address and make sure the Eggman Sync server is running.`
+      : 'Unable to connect to the Eggman Sync server. Check your connection and make sure the server is running.';
+  }
+
+  if (rawMessage.trim() !== '') {
+    return toSentence(rawMessage);
+  }
+
+  return fallback;
+}

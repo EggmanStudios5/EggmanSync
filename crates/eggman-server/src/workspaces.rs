@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -207,17 +209,73 @@ pub async fn delete_workspace(
     auth: AuthUser,
     Path(workspace_id): Path<Uuid>,
 ) -> Result<StatusCode, ServerError> {
+    let mut tx = state.pool.begin().await?;
+
+    let candidate_jsons: Vec<String> = sqlx::query_scalar(
+        "SELECT fe.chunk_hashes_json
+         FROM file_entries fe
+         INNER JOIN workspaces w ON w.id = fe.workspace_id
+         WHERE w.id = ? AND w.owner_id = ?",
+    )
+    .bind(workspace_id.to_string())
+    .bind(auth.id.to_string())
+    .fetch_all(&mut *tx)
+    .await?;
+
     let res = sqlx::query("DELETE FROM workspaces WHERE id = ? AND owner_id = ?")
         .bind(workspace_id.to_string())
         .bind(auth.id.to_string())
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
 
     if res.rows_affected() == 0 {
+        tx.rollback().await?;
         return Err(ServerError::NotFound(format!(
             "workspace '{workspace_id}' not found"
         )));
     }
+
+    let mut candidate_hashes = HashSet::new();
+    for raw in candidate_jsons {
+        if let Ok(hashes) = serde_json::from_str::<Vec<String>>(&raw) {
+            for hash in hashes {
+                candidate_hashes.insert(hash);
+            }
+        }
+    }
+
+    let orphaned_hashes: Vec<String> = if candidate_hashes.is_empty() {
+        Vec::new()
+    } else {
+        let remaining_jsons: Vec<String> =
+            sqlx::query_scalar("SELECT chunk_hashes_json FROM file_entries")
+                .fetch_all(&mut *tx)
+                .await?;
+        let mut referenced_hashes = HashSet::new();
+        for raw in remaining_jsons {
+            if let Ok(hashes) = serde_json::from_str::<Vec<String>>(&raw) {
+                for hash in hashes {
+                    referenced_hashes.insert(hash);
+                }
+            }
+        }
+        candidate_hashes
+            .difference(&referenced_hashes)
+            .cloned()
+            .collect()
+    };
+
+    tx.commit().await?;
+
+    for hash in orphaned_hashes {
+        let _ = state.blobs.delete_chunk(&hash).await;
+    }
+
+    let _ = state.events_tx.send(BroadcastEvent {
+        owner_id: auth.id,
+        workspace_id: None,
+        event: SyncEvent::WorkspaceDeleted { workspace_id },
+    });
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -21,6 +21,7 @@ interface SidebarProps {
   onSelectWorkspace: (workspaceId: string) => void;
   onSelectSection: (section: NavSection) => void;
   onCreateWorkspace: () => void;
+  onDeleteWorkspace: (workspace: WorkspaceDto) => void;
   onLogout: () => void;
 }
 
@@ -35,6 +36,7 @@ export function Sidebar({
   onSelectWorkspace,
   onSelectSection,
   onCreateWorkspace,
+  onDeleteWorkspace,
   onLogout,
 }: SidebarProps) {
   const syncedWorkspaceIds = new Set(trackedFolders.map((f) => f.workspace_id));
@@ -79,23 +81,40 @@ export function Sidebar({
             const active = section === 'drive' && selectedWorkspaceId === ws.id;
             const isLocallySynced = syncedWorkspaceIds.has(ws.id);
             return (
-              <button
+              <div
                 key={ws.id}
-                type="button"
-                onClick={() => onSelectWorkspace(ws.id)}
-                className={navItemClass(active)}
+                className={`group flex items-center gap-1 rounded-xl pr-1 transition ${
+                  active
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
               >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <FolderIcon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{ws.name}</span>
-                </span>
-                {isLocallySynced && (
-                  <span
-                    title="Synced to local folder"
-                    className="ml-2 h-2 w-2 shrink-0 rounded-full bg-emerald-500"
-                  />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectWorkspace(ws.id)}
+                  className="flex min-w-0 flex-1 items-center justify-between rounded-xl py-2 pl-3 pr-1.5 text-left text-sm font-medium"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <FolderIcon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{ws.name}</span>
+                  </span>
+                  {isLocallySynced && (
+                    <span
+                      title="Synced to local folder"
+                      className="ml-2 h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteWorkspace(ws)}
+                  title={`Delete workspace "${ws.name}"`}
+                  aria-label={`Delete workspace ${ws.name}`}
+                  className="shrink-0 rounded-lg p-1.5 text-slate-400 opacity-70 transition hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                >
+                  <TrashIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
             );
           })}
           {workspaces.length === 0 && (

@@ -83,6 +83,7 @@ export type SyncEvent =
   | { type: 'entry_deleted'; workspace_id: string; path: string; revision: number; permanent: boolean }
   | { type: 'entry_restored'; workspace_id: string; entry: FileEntryDto }
   | { type: 'workspace_updated'; workspace: WorkspaceDto }
+  | { type: 'workspace_deleted'; workspace_id: string }
   | { type: 'ping'; timestamp: string };
 
 export interface TrackedFolder {
