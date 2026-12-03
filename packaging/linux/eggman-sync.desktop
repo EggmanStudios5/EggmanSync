@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Eggman Sync
+GenericName=Cloud Storage & Folder Sync
+Comment=Lightweight self-hosted cloud storage and real-time folder synchronization
+Exec=eggman-desktop
+Icon=eggman-sync
+Terminal=false
+StartupNotify=true
+StartupWMClass=eggman-desktop
+Categories=Network;FileTransfer;Utility;
+Keywords=sync;cloud;storage;backup;eggman;

@@ -1,0 +1,75 @@
+# Maintainer: Eggman Sync Contributors
+pkgname=eggman-sync
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lightweight self-hosted cloud storage and real-time folder synchronization platform'
+arch=('x86_64' 'aarch64')
+url='https://github.com/EggmanStudios5/EggmanSync'
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'gcc-libs')
+makedepends=('rust' 'cargo' 'nodejs' 'npm' 'pkgconf')
+options=('!lto')
+source=("${pkgname}-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+
+  npm --prefix apps/web-ui ci
+  npm --prefix apps/web-ui run build
+
+  cargo build --release --locked -p eggman-server -p eggman-desktop
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+
+  npm --prefix apps/web-ui test
+  cargo test --workspace --locked
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+
+  install -Dm755 target/release/eggman-server "${pkgdir}/usr/bin/eggman-server"
+  install -Dm755 target/release/eggman-desktop "${pkgdir}/usr/bin/eggman-desktop"
+
+  install -dm755 "${pkgdir}/usr/share/eggman-sync/static"
+  cp -r apps/web-ui/dist/. "${pkgdir}/usr/share/eggman-sync/static/"
+
+  install -Dm644 apps/desktop/src-tauri/icons/32x32.png \
+    "${pkgdir}/usr/share/icons/hicolor/32x32/apps/eggman-sync.png"
+  install -Dm644 apps/desktop/src-tauri/icons/64x64.png \
+    "${pkgdir}/usr/share/icons/hicolor/64x64/apps/eggman-sync.png"
+  install -Dm644 apps/desktop/src-tauri/icons/128x128.png \
+    "${pkgdir}/usr/share/icons/hicolor/128x128/apps/eggman-sync.png"
+  install -Dm644 apps/desktop/src-tauri/icons/128x128@2x.png \
+    "${pkgdir}/usr/share/icons/hicolor/256x256/apps/eggman-sync.png"
+  install -Dm644 apps/desktop/src-tauri/icons/512x512.png \
+    "${pkgdir}/usr/share/icons/hicolor/512x512/apps/eggman-sync.png"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+
+  install -dm755 "${pkgdir}/usr/share/applications"
+  cat > "${pkgdir}/usr/share/applications/eggman-sync.desktop" <<'EOF'
+[Desktop Entry]
+Name=Eggman Sync
+Comment=Self-hosted cloud storage and real-time folder sync
+Exec=/usr/bin/eggman-desktop
+Icon=eggman-sync
+Terminal=false
+Type=Application
+StartupNotify=true
+StartupWMClass=eggman-desktop
+Categories=Utility;Network;FileTransfer;
+Keywords=sync;cloud;storage;backup;eggman;
+EOF
+  chmod 644 "${pkgdir}/usr/share/applications/eggman-sync.desktop"
+}

@@ -1,0 +1,28 @@
+services:
+  eggman-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eggman-sync
+    restart: unless-stopped
+    ports:
+      - "${EGGMAN_PORT:-8080}:8080"
+    volumes:
+      - eggman_data:/data
+    environment:
+      EGGMAN_BIND_ADDR: 0.0.0.0:8080
+      EGGMAN_DATA_DIR: /data
+      EGGMAN_STATIC_DIR: /srv/eggman/static
+      EGGMAN_JWT_SECRET: ${EGGMAN_JWT_SECRET:-}
+      EGGMAN_ADMIN_USER: ${EGGMAN_ADMIN_USER:-}
+      EGGMAN_ADMIN_PASS: ${EGGMAN_ADMIN_PASS:-}
+      RUST_LOG: ${RUST_LOG:-eggman_server=info,tower_http=info}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  eggman_data:

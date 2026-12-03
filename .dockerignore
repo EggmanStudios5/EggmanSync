@@ -1,0 +1,9 @@
+.git
+target
+**/node_modules
+apps/web-ui/dist
+eggman-data
+*.db
+*.db-shm
+*.db-wal
+.DS_Store

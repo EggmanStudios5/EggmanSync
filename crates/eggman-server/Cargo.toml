@@ -1,0 +1,41 @@
+[package]
+name = "eggman-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "eggman_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "eggman-server"
+path = "src/main.rs"
+
+[dependencies]
+eggman-common.workspace = true
+
+anyhow.workspace = true
+argon2.workspace = true
+axum.workspace = true
+blake3.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+jsonwebtoken.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+tempfile.workspace = true
+tokio-tungstenite.workspace = true

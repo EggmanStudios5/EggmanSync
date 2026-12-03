@@ -1,0 +1,46 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Node / Frontend
+**/node_modules/
+apps/web-ui/dist/
+apps/web-ui/dist-ssr/
+*.tsbuildinfo
+
+# Tauri generated artifacts
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/
+
+# Runtime data & SQLite databases
+/eggman-data/
+/dist-server/
+*.db
+*.db-shm
+*.db-wal
+*.eggman.tmp.*
+
+# Packaging build outputs
+packaging/arch/pkg/
+packaging/arch/src/
+*.pkg.tar.*
+*.deb
+*.rpm
+*.AppImage
+*.msi
+*.dmg
+*.exe
+*.tar.gz
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
