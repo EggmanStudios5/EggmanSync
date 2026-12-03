@@ -33,7 +33,7 @@ export function App() {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<UserDto | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [bootLoading, setBootLoading] = useState(true);
+  const [bootLoading, setBootLoading] = useState(() => !(desktop && !token));
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
@@ -93,6 +93,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (desktop && !token) {
+      return;
+    }
     void checkServerStatus(serverUrl, token);
   }, []);
 
