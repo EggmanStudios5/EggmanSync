@@ -1,6 +1,6 @@
-# Eggman Sync
+# Self-hosted cloud storage and real-time folder sync across Linux, Windows, and macOS — a lightweight open-source alternative to Google Drive and Dropbox
 
-Lightweight, self-hosted cloud storage and real-time bidirectional folder synchronization built in **Rust + React 19 + Tauri 2.0**.
+**Eggman Sync** lets you run your own private cloud drive on a single server or Docker container and keep folders synchronized in real time across all your computers — without monthly subscriptions, heavy Nextcloud-style stacks, or handing your files to third parties. Built in **Rust + React 19 + Tauri 2.0**.
 
 Eggman Sync is split into **two clear applications** inside one repository:
 
