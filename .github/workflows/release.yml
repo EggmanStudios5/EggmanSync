@@ -22,13 +22,13 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: apps/web-ui/package-lock.json
+          cache-dependency-path: web-app/frontend/package-lock.json
 
       - name: Install, test, and build shared web UI
         run: |
-          npm --prefix apps/web-ui ci
-          npm --prefix apps/web-ui test
-          npm --prefix apps/web-ui run build
+          npm --prefix web-app/frontend ci
+          npm --prefix web-app/frontend test
+          npm --prefix web-app/frontend run build
 
       - name: Install Linux Tauri dependencies
         run: |
@@ -78,7 +78,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: apps/web-ui/package-lock.json
+          cache-dependency-path: web-app/frontend/package-lock.json
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -101,11 +101,11 @@ jobs:
 
       - name: Install desktop & web-ui npm dependencies
         run: |
-          npm --prefix apps/web-ui ci
-          npm --prefix apps/desktop ci
+          npm --prefix web-app/frontend ci
+          npm --prefix desktop-app ci
 
       - name: Build Tauri bundle (${{ matrix.bundles }})
-        run: npm --prefix apps/desktop run tauri -- build --bundles ${{ matrix.bundles }}
+        run: npm --prefix desktop-app run tauri -- build --bundles ${{ matrix.bundles }}
 
       - name: Upload desktop installers
         uses: actions/upload-artifact@v4
@@ -133,12 +133,12 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: apps/web-ui/package-lock.json
+          cache-dependency-path: web-app/frontend/package-lock.json
 
       - name: Build static web UI
         run: |
-          npm --prefix apps/web-ui ci
-          npm --prefix apps/web-ui run build
+          npm --prefix web-app/frontend ci
+          npm --prefix web-app/frontend run build
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -153,7 +153,7 @@ jobs:
         run: |
           mkdir -p dist-server/static
           cp target/release/eggman-server dist-server/eggman-server
-          cp -r apps/web-ui/dist/. dist-server/static/
+          cp -r web-app/frontend/dist/. dist-server/static/
           tar -czf eggman-server-linux-x86_64.tar.gz -C dist-server .
 
       - name: Upload server archive

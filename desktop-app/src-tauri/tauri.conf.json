@@ -5,10 +5,10 @@
   "version": "0.1.0",
   "identifier": "org.eggmansync.desktop",
   "build": {
-    "beforeDevCommand": "npm --prefix ../web-ui run dev",
+    "beforeDevCommand": "npm --prefix ../web-app/frontend run dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "npm --prefix ../web-ui run build",
-    "frontendDist": "../../web-ui/dist"
+    "beforeBuildCommand": "npm --prefix ../web-app/frontend run build",
+    "frontendDist": "../../web-app/frontend/dist"
   },
   "app": {
     "windows": [

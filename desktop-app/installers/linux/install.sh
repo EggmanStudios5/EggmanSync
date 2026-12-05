@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
 PREFIX="${PREFIX:-${HOME}/.local}"
 BIN_DIR="${PREFIX}/bin"
@@ -18,10 +18,10 @@ RELEASE_BIN="${REPO_ROOT}/target/release/eggman-desktop"
 
 if [[ ! -x "${RELEASE_BIN}" || "${REBUILD}" -eq 1 ]]; then
   echo "==> Building Eggman Sync shared web UI..."
-  if [[ ! -d "${REPO_ROOT}/apps/web-ui/node_modules" ]]; then
-    npm --prefix "${REPO_ROOT}/apps/web-ui" install
+  if [[ ! -d "${REPO_ROOT}/web-app/frontend/node_modules" ]]; then
+    npm --prefix "${REPO_ROOT}/web-app/frontend" install
   fi
-  npm --prefix "${REPO_ROOT}/apps/web-ui" run build
+  npm --prefix "${REPO_ROOT}/web-app/frontend" run build
 
   echo "==> Building standalone eggman-desktop release binary..."
   cargo build --release --manifest-path "${REPO_ROOT}/Cargo.toml" -p eggman-desktop
@@ -31,7 +31,7 @@ echo "==> Installing binary to ${BIN_DIR}/eggman-desktop"
 install -Dm755 "${RELEASE_BIN}" "${BIN_DIR}/eggman-desktop"
 
 echo "==> Installing application icons to ${ICONS_DIR}"
-ICON_SRC="${REPO_ROOT}/apps/desktop/src-tauri/icons"
+ICON_SRC="${REPO_ROOT}/desktop-app/src-tauri/icons"
 install -Dm644 "${ICON_SRC}/32x32.png"      "${ICONS_DIR}/32x32/apps/eggman-sync.png"
 install -Dm644 "${ICON_SRC}/64x64.png"      "${ICONS_DIR}/64x64/apps/eggman-sync.png"
 install -Dm644 "${ICON_SRC}/128x128.png"    "${ICONS_DIR}/128x128/apps/eggman-sync.png"
@@ -53,7 +53,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 echo ""
-echo "Eggman Sync is installed!"
-echo "You can now launch 'Eggman Sync' directly from your Desktop Application Launcher"
-echo "(GNOME Activities, KDE Plasma Launcher, XFCE, Cosmic, Rofi, Wofi, etc.),"
+echo "Eggman Sync Desktop App is installed!"
+echo "Launch 'Eggman Sync' from your Desktop Application Launcher"
+echo "(GNOME Activities, KDE Plasma, XFCE, Cosmic, Rofi, Wofi, etc.),"
 echo "or run: ${BIN_DIR}/eggman-desktop"

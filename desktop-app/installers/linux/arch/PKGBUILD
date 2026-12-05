@@ -22,8 +22,8 @@ build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   export RUSTUP_TOOLCHAIN=stable
 
-  npm --prefix apps/web-ui ci
-  npm --prefix apps/web-ui run build
+  npm --prefix web-app/frontend ci
+  npm --prefix web-app/frontend run build
 
   cargo build --release --locked -p eggman-server -p eggman-desktop
 }
@@ -32,7 +32,7 @@ check() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   export RUSTUP_TOOLCHAIN=stable
 
-  npm --prefix apps/web-ui test
+  npm --prefix web-app/frontend test
   cargo test --workspace --locked
 }
 
@@ -43,17 +43,17 @@ package() {
   install -Dm755 target/release/eggman-desktop "${pkgdir}/usr/bin/eggman-desktop"
 
   install -dm755 "${pkgdir}/usr/share/eggman-sync/static"
-  cp -r apps/web-ui/dist/. "${pkgdir}/usr/share/eggman-sync/static/"
+  cp -r web-app/frontend/dist/. "${pkgdir}/usr/share/eggman-sync/static/"
 
-  install -Dm644 apps/desktop/src-tauri/icons/32x32.png \
+  install -Dm644 desktop-app/src-tauri/icons/32x32.png \
     "${pkgdir}/usr/share/icons/hicolor/32x32/apps/eggman-sync.png"
-  install -Dm644 apps/desktop/src-tauri/icons/64x64.png \
+  install -Dm644 desktop-app/src-tauri/icons/64x64.png \
     "${pkgdir}/usr/share/icons/hicolor/64x64/apps/eggman-sync.png"
-  install -Dm644 apps/desktop/src-tauri/icons/128x128.png \
+  install -Dm644 desktop-app/src-tauri/icons/128x128.png \
     "${pkgdir}/usr/share/icons/hicolor/128x128/apps/eggman-sync.png"
-  install -Dm644 apps/desktop/src-tauri/icons/128x128@2x.png \
+  install -Dm644 desktop-app/src-tauri/icons/128x128@2x.png \
     "${pkgdir}/usr/share/icons/hicolor/256x256/apps/eggman-sync.png"
-  install -Dm644 apps/desktop/src-tauri/icons/512x512.png \
+  install -Dm644 desktop-app/src-tauri/icons/512x512.png \
     "${pkgdir}/usr/share/icons/hicolor/512x512/apps/eggman-sync.png"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 

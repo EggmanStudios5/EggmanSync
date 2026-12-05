@@ -1,149 +1,194 @@
 # Eggman Sync
 
-Lightweight, self-hosted cloud storage and real-time bidirectional folder synchronization built in a unified **Rust + React + Tauri 2.0** monorepo.
+Lightweight, self-hosted cloud storage and real-time bidirectional folder synchronization built in **Rust + React 19 + Tauri 2.0**.
 
-## Key Features
+Eggman Sync is split into **two clear applications** inside one repository:
 
-- **1 MiB BLAKE3 Delta Chunking:** Files are split into deterministic 1 MiB chunks hashed with BLAKE3. Only missing chunks are transferred across the network.
-- **Data Integrity First:**
-  - Atomic writes using temporary files (`.eggman.tmp.<uuid>`), `sync_all()`, and atomic rename — never overwriting destination files mid-transfer.
-  - Zero-loss **409 conflict preservation**: simultaneous edits never clobber data; conflicting revisions are saved side-by-side as `<stem> (conflict YYYY-MM-DD HH-MM-SS <device>).<ext>` and surfaced in the Conflicts view.
-  - 300ms file write-stability checks and 2s debounced filesystem watching (`notify-debouncer-full`) prevent uploading half-written creative project files.
-- **Offline-Resilient SQLite WAL Sync Queue:** Pending uploads/deletes survive restarts and reconnect automatically with exponential backoff over WebSocket + HTTP.
-- **Single Shared UI Across Browser & Desktop:** One React 19 + TypeScript + Tailwind CSS v4 codebase powers both the self-hosted web portal and the native cross-platform desktop app.
-- **Native Desktop App on Linux, Windows & macOS:** Launches directly from your OS Application Launcher with single-instance focus, native folder picker, optional Launch at Login, and resilient system tray support.
-- **Decoupled ArtCraft Bridge (Optional):** Cleanly coordinates pre-sync saves via CLI or JSON control channel without touching external application installation directories.
+| Component | Folder | Binary / Runtime | What It Does |
+| --- | --- | --- | --- |
+| **Web App** *(Server + Browser Portal)* | [`web-app/`](web-app/) | `eggman-server` + static Web UI (`http://localhost:8080`) | Self-hosted cloud server and Google Drive-style browser portal. Stores 1 MiB BLAKE3 content-addressed chunks, manages workspaces/trash/conflicts, and issues `egm_...` Device Sync Tokens. |
+| **Desktop App** *(Native Sync Client)* | [`desktop-app/`](desktop-app/) | `eggman-desktop` (Linux, Windows, macOS) | Standalone native desktop app launched from your OS Application Launcher (Start Menu, Launchpad/Spotlight, GNOME/KDE/Rofi). Connects to your Web App server URL and syncs local folders in real time. |
 
 ---
 
-## Architecture & Monorepo Layout
+## Repository File Structure
 
 ```text
 eggman-sync/
-├── crates/
-│   ├── eggman-common/   # Shared DTOs, path/symlink guards, BLAKE3 chunker, conflict naming
-│   ├── eggman-server/   # Axum HTTP/WebSocket server, SQLite WAL state, content-addressed blob store
-│   └── eggman-core/     # Local sync daemon, watcher, delta sync engine, offline queue, ArtCraft bridge
-├── apps/
-│   ├── web-ui/          # Shared Vite + React 19 + TypeScript + Tailwind CSS v4 UI
-│   └── desktop/         # Tauri 2.0 desktop shell embedding eggman-core & bundled web-ui
-├── packaging/
-│   ├── arch/            # Arch Linux PKGBUILD
-│   └── linux/           # FreeDesktop .desktop launcher & install/uninstall scripts
-├── Dockerfile
-└── docker-compose.yml
+├── web-app/                          # SELF-HOSTED WEB APP & CLOUD SERVER
+│   ├── README.md                     # Web App & Server setup guide
+│   ├── frontend/                     # React 19 + TypeScript + Vite + Tailwind CSS v4 UI
+│   ├── server/                       # Axum HTTP/WebSocket API & static file server (eggman-server)
+│   └── installers/                   # Native no-Docker build & run scripts
+│       ├── linux/run-server.sh
+│       ├── windows/run-server.ps1
+│       └── macos/run-server.sh
+│
+├── desktop-app/                      # NATIVE CROSS-PLATFORM DESKTOP APP
+│   ├── README.md                     # Desktop App installation & usage guide
+│   ├── package.json                  # Tauri 2.0 CLI scripts
+│   ├── src-tauri/                    # Native desktop shell, icons & OS bundle config (eggman-desktop)
+│   └── installers/                   # Native OS Application Launcher installers
+│       ├── linux/
+│       │   ├── install.sh            # Installs binary + icons + .desktop launcher
+│       │   ├── uninstall.sh          # Removes desktop launcher & binary
+│       │   ├── eggman-sync.desktop   # FreeDesktop launcher entry
+│       │   └── arch/PKGBUILD         # Arch Linux makepkg recipe
+│       ├── windows/install.ps1       # Builds & runs Windows NSIS Start Menu installer
+│       └── macos/install.sh          # Builds & installs Eggman Sync.app into /Applications
+│
+├── crates/                           # SHARED RUST CORE LIBRARIES
+│   ├── eggman-common/                # Shared DTOs, 1 MiB BLAKE3 chunking, path & conflict safety
+│   └── eggman-core/                  # Local sync daemon, 2s debounced watcher, SQLite offline queue
+│
+├── Dockerfile                        # Multi-stage container build for the Web App & Server
+├── docker-compose.yml                # One-command self-hosted Web App stack
+├── Cargo.toml                        # Unified Rust workspace manifest
+└── LICENSE                           # GNU AGPLv3
 ```
 
 ---
 
-## Self-Hosting the Server
+## Core Capabilities
 
-### Option 1: Docker Compose (Recommended)
+- **1 MiB BLAKE3 Content-Addressed Delta Sync:** Splits files into deterministic 1 MiB chunks hashed with BLAKE3 and transfers only missing chunks.
+- **Zero-Loss Data Integrity:**
+  - Atomic writes via temporary files (`.eggman.tmp.<uuid>`) + `sync_all()` + atomic rename.
+  - Automatic **409 conflict preservation** saves concurrent edits side-by-side instead of overwriting work, and surfaces them in the **Conflicts** view.
+  - 300ms file write-stability checks and 2-second debounced filesystem watching prevent syncing half-saved files.
+- **Offline Queue & Auto-Reconnect:** Local SQLite WAL queue persists pending changes offline and reconciles automatically when the server returns.
+- **Direct Login Flow:** The Desktop App opens straight to the login menu with zero automatic startup connections — enter your server address (`http://127.0.0.1:8080` or `https://sync.yourdomain.com`), sign in with **Username & Password** or a revocable **`egm_...` Device Token**, and start syncing.
+
+---
+
+## 1. Installing & Running the Web App (Server + Browser Portal)
+
+You only need **one** Web App server instance (on a home server, VPS, NAS, or your own computer). Once running, open **`http://localhost:8080`** (or your server IP/domain) in any browser.
+
+### Option A: Docker (Recommended — Linux, Windows & macOS)
+
+Works identically on **Linux** (Docker Engine), **Windows 10/11** (Docker Desktop), and **macOS** (Docker Desktop or OrbStack):
 
 ```bash
 docker compose up --build -d
 ```
 
-> If your system uses standalone `docker-compose`, run `docker-compose up --build -d` instead.
+> Using standalone `docker-compose`? Run `docker-compose up --build -d` instead.
 
-The server starts on **`http://localhost:8080`** with persistent storage in the `eggman_data` Docker volume (`/data` inside the container). Open `http://localhost:8080` in your browser on first run to create your administrator account.
+- **Web Portal URL:** `http://localhost:8080`
+- **Persistent Data:** Stored in the `eggman_data` Docker volume (`/data` inside the container).
+- **Stop Server:** `docker compose down`
 
-### Option 2: Native `eggman-server` Binary
+### Option B: Native Web App Server (No Docker — All OSs)
 
-Build the frontend and server binary:
+Requires **Rust** (stable) and **Node.js 22+**.
 
-```bash
-npm --prefix apps/web-ui ci
-npm --prefix apps/web-ui run build
-cargo build --release -p eggman-server
-./target/release/eggman-server
-```
+- **Linux:**
+  ```bash
+  ./web-app/installers/linux/run-server.sh
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  .\web-app\installers\windows\run-server.ps1
+  ```
+- **macOS:**
+  ```bash
+  ./web-app/installers/macos/run-server.sh
+  ```
 
-#### Server Environment Variables
+*(You can also download the prebuilt `eggman-server-linux-x86_64.tar.gz` bundle from [GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases).)*
+
+#### Web App Server Environment Variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `EGGMAN_BIND` | `0.0.0.0:8080` | HTTP/WebSocket listen address (`host:port`) |
-| `EGGMAN_DATA_DIR` | `./eggman-data` | Directory for SQLite metadata DB and BLAKE3 chunk blobs |
-| `EGGMAN_STATIC_DIR` | `./apps/web-ui/dist` | Path to built web UI static assets |
-| `EGGMAN_JWT_SECRET` | Auto-generated in data dir | Secret key used to sign session JWTs |
-| `EGGMAN_MAX_UPLOAD_MB` | `512` | Maximum single HTTP upload payload size in MiB |
+| `EGGMAN_BIND_ADDR` | `0.0.0.0:8080` | HTTP & WebSocket listen address (`host:port`) |
+| `EGGMAN_DATA_DIR` | `./eggman-data` | Storage directory for `eggman.db` (SQLite WAL) and `blobs/` |
+| `EGGMAN_STATIC_DIR` | `./web-app/frontend/dist` | Directory containing built Web App frontend assets |
+| `EGGMAN_JWT_SECRET` | Auto-generated in data dir | Secret used to sign session tokens |
+| `EGGMAN_ADMIN_USER` | *(unset)* | Optional initial admin username seeded on first boot |
+| `EGGMAN_ADMIN_PASS` | *(unset)* | Optional initial admin password seeded on first boot |
 
 ---
 
-## Installing & Launching the Desktop App (All OSs)
+## 2. Installing & Launching the Desktop App (All OSs)
 
-**Eggman Sync** compiles into a standalone native desktop application (`eggman-desktop`) with the web UI embedded and `eggman-core` running in-process — no terminal or Node dev server required.
+Install the **Desktop App** on every computer where you want real-time local folder synchronization. It runs as a standalone native app (`eggman-desktop`) from your OS Application Launcher — **no terminal or dev server needed**.
 
 ### Linux
 
-- **Prebuilt Releases (Debian / Ubuntu / Mint / Pop!_OS / Fedora / RHEL / Universal):**
-  Download the `.deb`, `.rpm`, or `.AppImage` installer from [GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases). Installing `.deb` or `.rpm` registers **Eggman Sync** automatically in your Application Launcher.
-- **Arch Linux (`PKGBUILD`):**
+- **Option 1 — Prebuilt Packages ([GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases)):**
+  - **Debian / Ubuntu / Linux Mint / Pop!_OS (`.deb`):**
+    ```bash
+    sudo apt install ./eggman-sync_*.deb
+    ```
+  - **Fedora / RHEL / openSUSE (`.rpm`):**
+    ```bash
+    sudo dnf install ./eggman-sync-*.rpm
+    ```
+  - **Universal Linux (`.AppImage`):**
+    ```bash
+    chmod +x Eggman*.AppImage && ./Eggman*.AppImage
+    ```
+- **Option 2 — Arch Linux (`PKGBUILD`):**
   ```bash
-  # Using packaging/arch/PKGBUILD with a source tarball or local tree
-  cd packaging/arch && makepkg -si
+  cd desktop-app/installers/linux/arch && makepkg -si
   ```
-- **Local Source Installer (All Linux Desktops — GNOME, KDE Plasma, XFCE, Cosmic, Rofi, Wofi):**
+- **Option 3 — One-Command Source Installer (GNOME, KDE Plasma, XFCE, Cosmic, Rofi, Wofi):**
+  > Build prerequisites — Arch: `sudo pacman -S webkit2gtk-4.1 gtk3 openssl pkgconf rust nodejs npm` (optional tray support: `libayatana-appindicator`). Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev`.
   ```bash
-  ./packaging/linux/install-desktop.sh
+  ./desktop-app/installers/linux/install.sh
   ```
-  This builds the standalone release binary (if not already built), installs `eggman-desktop` to `~/.local/bin/`, installs multi-resolution icons to `~/.local/share/icons/hicolor/`, and registers `~/.local/share/applications/eggman-sync.desktop` so **Eggman Sync** appears immediately in your Application Launcher.
-  To remove it later (preserving your local sync settings):
-  ```bash
-  ./packaging/linux/uninstall-desktop.sh
-  ```
+  Installs `~/.local/bin/eggman-desktop`, icons, and `~/.local/share/applications/eggman-sync.desktop`. Launch **Eggman Sync** directly from your Application Launcher!
+  *(To uninstall later while keeping local sync metadata: `./desktop-app/installers/linux/uninstall.sh`.)*
 
 ### Windows (10 / 11)
 
-- Download and run `Eggman Sync_..._x64-setup.exe` (NSIS installer) or `.msi` from [GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases), or build locally:
+- **Option 1 — Prebuilt Installer ([GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases)):**
+  Download and run **`Eggman Sync_*_x64-setup.exe`** (NSIS installer) or **`.msi`**, then launch **Eggman Sync** from the **Windows Start Menu** or Desktop shortcut.
+- **Option 2 — Build & Install from Source (PowerShell):**
+  > Prerequisites: [Rust (MSVC)](https://rustup.rs/), [Node.js 22+](https://nodejs.org/), and Microsoft Edge WebView2 (preinstalled on Windows 10/11).
   ```powershell
-  npm --prefix apps/web-ui ci
-  npm --prefix apps/desktop ci
-  npm --prefix apps/desktop run tauri -- build --bundles nsis,msi
+  .\desktop-app\installers\windows\install.ps1
   ```
-- Once installed, launch **Eggman Sync** from the **Windows Start Menu** or Desktop shortcut. It supports Windows System Tray minimization and **Launch at Login**.
 
 ### macOS (11 Big Sur+)
 
-- Download `Eggman Sync_...dmg` from [GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases) (or build locally with `npm --prefix apps/desktop run tauri -- build --bundles dmg`), open the `.dmg`, and drag **Eggman Sync.app** into `/Applications`.
-- Launch **Eggman Sync** from **Spotlight**, **Launchpad**, or `/Applications` with native Menu Bar tray integration and LaunchAgent autostart.
+- **Option 1 — Prebuilt Disk Image ([GitHub Releases](https://github.com/EggmanStudios5/EggmanSync/releases)):**
+  Open **`Eggman Sync_*.dmg`**, drag **`Eggman Sync.app`** into **`/Applications`**, and launch **Eggman Sync** from **Spotlight** or **Launchpad**.
+- **Option 2 — Build & Install from Source:**
+  > Prerequisites: Xcode Command Line Tools (`xcode-select --install`), Rust, and Node.js 22+.
+  ```bash
+  ./desktop-app/installers/macos/install.sh
+  ```
 
 ---
 
-## Connecting Your Desktop App (Device Sync Token Workflow)
+## 3. Connecting the Desktop App to Your Web App Server
 
-1. Open your self-hosted Eggman Sync web portal (for example `http://localhost:8080`) and sign in.
-2. Go to **Settings → Device Sync Tokens**, enter a device label (such as `my-laptop`), generate a revocable **`egm_...`** token, and copy it.
-3. Launch **Eggman Sync** from your OS Application Launcher.
-4. On the sign-in screen, select the **Device Token** tab, enter your **Server URL** (e.g. `http://localhost:8080`), paste your **`egm_...`** token, and click **Connect with Token** (or sign in directly with Username & Password).
-5. Open **Settings → Local Synced Folders → Add Folder**, select a remote workspace and a local folder, and real-time bidirectional delta sync starts automatically.
+1. **Set up your Web App server:** Open `http://localhost:8080` (or your server URL) in a browser and create your administrator account on first run.
+2. *(Optional)* In the Web App, open **Settings → Device Sync Tokens** to generate a revocable **`egm_...`** token for your computer.
+3. **Launch Eggman Sync** from your OS Application Launcher (Start Menu, Launchpad/Spotlight, or Linux App Launcher).
+4. Enter your **Server Address** (e.g. `http://127.0.0.1:8080` or `https://sync.yourdomain.com`) and sign in using either **Username & Password** or **Device Token** (`egm_...`).
+5. Go to **Settings → Synced Local Folders → Pick Local Folder to Sync**, choose a target workspace and local directory, and bidirectional real-time sync begins immediately.
 
 ---
 
-## Building & Testing from Source
-
-### Prerequisites
-
-- **Rust** (`cargo`, stable toolchain)
-- **Node.js 22+** and **npm**
-- **Linux desktop build dependencies** (Arch example): `webkit2gtk-4.1`, `gtk3`, `openssl`, `pkgconf` (and `libayatana-appindicator` optional at runtime for tray icons; if absent, Eggman Sync logs a warning and still runs normally in windowed mode). Debian/Ubuntu: `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`.
-
-### Commands
+## Developer Verification & Testing
 
 ```bash
-# 1. Run frontend tests and build embedded UI assets
-npm --prefix apps/web-ui ci
-npm --prefix apps/web-ui test
-npm --prefix apps/web-ui run build
+# 1. Run Web App frontend unit tests & production build
+npm --prefix web-app/frontend ci
+npm --prefix web-app/frontend test
+npm --prefix web-app/frontend run build
 
-# 2. Run all Rust tests (common, server integration, sync engine E2E, desktop)
+# 2. Run all Rust workspace tests (common, server integration, sync engine E2E, desktop)
 cargo test --workspace
 
 # 3. Run strict Clippy lints
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 4. Build standalone release binaries
+# 4. Build standalone release binaries (Desktop App + Web App Server)
 cargo build --release -p eggman-desktop -p eggman-server
 ```
 

@@ -4,13 +4,13 @@
 
 # Node / Frontend
 **/node_modules/
-apps/web-ui/dist/
-apps/web-ui/dist-ssr/
+web-app/frontend/dist/
+web-app/frontend/dist-ssr/
 *.tsbuildinfo
 
 # Tauri generated artifacts
-apps/desktop/src-tauri/gen/
-apps/desktop/src-tauri/target/
+desktop-app/src-tauri/gen/
+desktop-app/src-tauri/target/
 
 # Runtime data & SQLite databases
 /eggman-data/
@@ -21,8 +21,8 @@ apps/desktop/src-tauri/target/
 *.eggman.tmp.*
 
 # Packaging build outputs
-packaging/arch/pkg/
-packaging/arch/src/
+desktop-app/installers/linux/arch/pkg/
+desktop-app/installers/linux/arch/src/
 *.pkg.tar.*
 *.deb
 *.rpm

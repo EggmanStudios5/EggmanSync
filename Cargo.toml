@@ -2,9 +2,9 @@
 resolver = "2"
 members = [
     "crates/eggman-common",
-    "crates/eggman-server",
     "crates/eggman-core",
-    "apps/desktop/src-tauri",
+    "web-app/server",
+    "desktop-app/src-tauri",
 ]
 
 [workspace.package]
@@ -15,7 +15,7 @@ authors = ["Eggman Sync Contributors"]
 
 [workspace.dependencies]
 eggman-common = { path = "crates/eggman-common" }
-eggman-server = { path = "crates/eggman-server" }
+eggman-server = { path = "web-app/server" }
 eggman-core = { path = "crates/eggman-core" }
 
 anyhow = "1.0"

@@ -59,7 +59,11 @@ impl ServerConfig {
         let static_dir = std::env::var("EGGMAN_STATIC_DIR")
             .ok()
             .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from);
+            .map(PathBuf::from)
+            .or_else(|| {
+                let default_dist = PathBuf::from("./web-app/frontend/dist");
+                default_dist.join("index.html").is_file().then_some(default_dist)
+            });
 
         let jwt_secret = std::env::var("EGGMAN_JWT_SECRET")
             .ok()

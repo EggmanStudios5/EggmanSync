@@ -1,11 +1,11 @@
 # Stage 1: Build shared React + Tailwind static web UI
 FROM node:22-slim AS ui-builder
-WORKDIR /src/apps/web-ui
+WORKDIR /src/web-app/frontend
 
-COPY apps/web-ui/package.json apps/web-ui/package-lock.json* ./
+COPY web-app/frontend/package.json web-app/frontend/package-lock.json* ./
 RUN npm ci
 
-COPY apps/web-ui/ ./
+COPY web-app/frontend/ ./
 RUN npm run build
 
 # Stage 2: Build eggman-server single static binary
@@ -14,8 +14,9 @@ WORKDIR /src
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
-COPY apps/desktop/src-tauri/ ./apps/desktop/src-tauri/
-COPY --from=ui-builder /src/apps/web-ui/dist ./apps/web-ui/dist
+COPY web-app/server/ ./web-app/server/
+COPY desktop-app/src-tauri/ ./desktop-app/src-tauri/
+COPY --from=ui-builder /src/web-app/frontend/dist ./web-app/frontend/dist
 
 RUN cargo build --release --locked -p eggman-server
 
@@ -31,7 +32,7 @@ RUN apt-get update \
     && chown -R eggman:eggman /data /srv/eggman
 
 COPY --from=server-builder /src/target/release/eggman-server /usr/local/bin/eggman-server
-COPY --from=ui-builder /src/apps/web-ui/dist /srv/eggman/static
+COPY --from=ui-builder /src/web-app/frontend/dist /srv/eggman/static
 
 ENV EGGMAN_BIND_ADDR=0.0.0.0:8080 \
     EGGMAN_DATA_DIR=/data \
