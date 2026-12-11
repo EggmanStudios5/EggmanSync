@@ -13,6 +13,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "eggman-desktop"
 path = "src/main.rs"
 
+[features]
+# Embeds `frontendDist` via `tauri://localhost` on standard `cargo build --release`
+# (`tauri dev` automatically passes `--no-default-features` to use `devUrl`).
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build.workspace = true
 
